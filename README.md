@@ -37,7 +37,7 @@ All pictures are made from sample data. Click one to see it full size.
 | ![History and revert](docs/screenshots/11-history-diff-revert.png) | ![Savestate horse in the editor](docs/screenshots/12-savestate-horse-in-editor.png) |
 | **History and revert, like a git diff.** Every save is kept. See exactly what a revert would change, field by field, and take a version back. | **Open any savestate horse in the full horse editor** and go back with one button; the changes land in the open save. |
 
-## Download and install - the click-through way
+## Download and install - the click-through way (.zip)
 
 No command line needed. GitHub is just a website where projects are stored; you only need your browser.
 
@@ -48,6 +48,7 @@ No command line needed. GitHub is just a website where projects are stored; you 
 6. Open the new folder and double-click **`Install-Hufschmied.bat`**. A small text window shows the progress, Hufschmied starts, and you get a Start Menu entry and a Desktop shortcut. No admin rights needed. If Windows says "Windows protected your PC", click **More info > Run anyway**; the whole app is plain text you can read first ([safety overview](docs/SAFETY.md)).
 
 **Updating later:** open Hufschmied and choose **Help > Check for updates...**. It looks for a newer version on the project page (only when you click it), shows what is new, and on **Yes** downloads it, checks it, installs it and restarts the app. Your settings, horses and saves are not touched. Close any other Hufschmied windows first. (A copy started with `Start-Hufschmied.bat` is portable and cannot update itself; it opens the download page instead.) The Help menu also shows the version you are running and links the community Discord.
+
 
 ## Install (one line, for people who like the command line)
 
