@@ -41,10 +41,9 @@ All pictures are made from sample data. Click one to see it full size.
 
 No command line needed. GitHub is just a website where projects are stored; you only need your browser.
 
-1. Open the project page: **https://github.com/sora-1337/hufschmied**
-2. On the right side click **Releases**, then the newest one at the top. *(No Releases yet? Use the green **Code** button > **Download ZIP** instead, extract it and double-click `Start-Hufschmied.bat`; that runs it without installing.)*
+1. On the right side click **Releases**, then the newest one at the top.
 3. Scroll down to **Assets** and click **`Hufschmied-<version>.zip`** to download it. (The other files in the list are only for the in-app updater; you do not need them.)
-4. Windows marks downloads from the internet. Right-click the downloaded zip > **Properties** > tick **Unblock** > **OK**.
+4. Windows sometimes marks downloads from the internet. In that case, Right-click the downloaded zip > **Properties** > tick **Unblock** > **OK**.
 5. Right-click the zip > **Extract All...** and pick a folder (the Desktop is fine).
 6. Open the new folder and double-click **`Install-Hufschmied.bat`**. A small text window shows the progress, Hufschmied starts, and you get a Start Menu entry and a Desktop shortcut. No admin rights needed. If Windows says "Windows protected your PC", click **More info > Run anyway**; the whole app is plain text you can read first ([safety overview](docs/SAFETY.md)).
 
