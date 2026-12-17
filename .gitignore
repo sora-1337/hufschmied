@@ -1,0 +1,8 @@
+# local test data must never be committed
+workspace*/
+sample/
+gamefiles*/
+*.bak
+dist/
+# the local picture pack is built from the user's own game copy and is never shared
+*.hpk
