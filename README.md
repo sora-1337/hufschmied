@@ -2,7 +2,9 @@
 
 **Version 0.87** - released 2026-12-17 - see the [changelog](CHANGELOG.md)
 
-A gentle horse workshop for **Horses of Hoofprint Bay**: edit exported horse files (*Ferry horses*) and whole ranch saves (*Savestate*), with history, side-by-side diff, spoiler-free mode, dark mode, German/English and quick share.
+This is the source page of: https://www.nexusmods.com/horsesofhoofprintbay/mods/105
+
+A lightweight utility / tool for **Horses of Hoofprint Bay**: edit exported horse files (*Ferry horses*) and whole ranch saves (*Savestate*), with history, side-by-side diff, spoiler-free mode, dark mode, German/English and quick share.
 
 Windows 10/11, nothing else to install (it uses the Windows PowerShell that ships with Windows). No admin rights needed.
 
