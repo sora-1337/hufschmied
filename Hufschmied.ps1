@@ -28,8 +28,8 @@ param(
 $ErrorActionPreference = 'Stop'
 $script:Inv = [System.Globalization.CultureInfo]::InvariantCulture
 $script:AppTitle = 'Hufschmied'
-$script:AppVersion = '0.87'
-$script:AppReleased = '2026-12-17'
+$script:AppVersion = '0.88'
+$script:AppReleased = '2026-12-20'
 $script:AppDir = $PSScriptRoot; if (-not $script:AppDir -and $MyInvocation.MyCommand.Path) { $script:AppDir = Split-Path -Parent $MyInvocation.MyCommand.Path }
 $script:LiveDefault = Join-Path ([Environment]::GetFolderPath('UserProfile')) 'AppData\LocalLow\ThogliStudios\Horses of Hoofprint Bay\Saves~\Horses'
 $script:BackupRoot = Join-Path ([Environment]::GetFolderPath('MyDocuments')) 'Hufschmied Backups'
@@ -929,6 +929,33 @@ function Invoke-SelfTest([string]$folder) {
         $form = New-MainForm
         Import-Folder $tH
         T ($script:Horses.Count -gt 0 -and $script:ListView.Items.Count -gt 0) "UI builds and lists $($script:Horses.Count) horses"
+        # age groups, the filter and the sort options of the horse list, and a reload that keeps the picked horse and the filter
+        T ((Get-AgeGroupKey 0) -eq 'baby' -and (Get-AgeGroupKey 3) -eq 'baby' -and (Get-AgeGroupKey 4) -eq 'yearling' -and (Get-AgeGroupKey 11) -eq 'yearling' -and (Get-AgeGroupKey 12) -eq 'adult' -and (Get-AgeGroupKey (-1)) -eq 'unborn') 'age groups: 0-3 baby (with mum), 4-11 yearling, 12 and up adult'
+        $agn = @(Get-AgeGroupNames)
+        T ($null -eq (Test-AgeFilter 'Yard' 5) -and (Test-AgeFilter $agn[0] 3) -and -not (Test-AgeFilter $agn[0] 4) -and (Test-AgeFilter $agn[1] 4) -and (Test-AgeFilter $agn[1] 11) -and -not (Test-AgeFilter $agn[1] 12) -and (Test-AgeFilter $agn[2] 12)) 'age filter: only the three age groups filter by age; status and list names are left alone'
+        $ixY = $script:StatusFilter.Items.IndexOf($agn[1]); T ($ixY -gt 0 -and $script:StatusFilter.Items.IndexOf($agn[0]) -gt 0 -and $script:StatusFilter.Items.IndexOf($agn[2]) -gt 0) 'the status filter offers Baby, Yearling and Adult'
+        $script:StatusFilter.SelectedIndex = $ixY; Update-List
+        $expY = @($script:Horses | Where-Object { $a0 = ConvertTo-Double $_.Root['horseData']['age']; $a0 -ge 4 -and $a0 -lt 12 }).Count
+        T ($script:ListView.Items.Count -eq $expY -and @($script:ListView.Items | Where-Object { $a0 = [double]$_.SubItems[2].Text; $a0 -lt 4 -or $a0 -ge 12 }).Count -eq 0) "the Yearling filter lists exactly the horses aged 4-11 ($expY)"
+        $script:StatusFilter.SelectedIndex = 0; Update-List
+        $okS = $true; foreach ($sm2 in 1..4) {
+            $script:SortBox.SelectedIndex = $sm2; Update-List
+            $pr = @($script:ListView.Items | ForEach-Object { [pscustomobject]@{ G = [int](ConvertTo-Double $_.Tag.Root['horseData']['gender']); A = [double]$_.SubItems[2].Text; N = $_.Text.ToLower() } })
+            $exp = switch ($sm2) { 1 { @($pr | Sort-Object A, N) } 2 { @($pr | Sort-Object @{ Expression = 'A'; Descending = $true }, N) } 3 { @($pr | Sort-Object G, N) } 4 { @($pr | Sort-Object G, A, N) } }
+            if (($pr | ForEach-Object { $_.G.ToString() + ':' + $_.A + ':' + $_.N }) -join '|' -ne (($exp | ForEach-Object { $_.G.ToString() + ':' + $_.A + ':' + $_.N }) -join '|')) { $okS = $false }
+        }
+        $script:SortBox.SelectedIndex = 0; Update-List
+        T ($okS) 'sort options: age (both ways) and gender (then name / then age) order the list'
+        if ($script:ListView.Items.Count -gt 3) {
+            $script:StatusFilter.SelectedIndex = $ixY; Update-List
+            if ($script:ListView.Items.Count -gt 1) {
+                $pick = $script:ListView.Items[$script:ListView.Items.Count - 1]; $pickId = [string]$pick.Tag.Root['horseData']['uuid']; [void]$script:ListView.Handle; $pick.Selected = $true      # (selection is only tracked once the list has a window handle, as in the running app)
+                Import-Folder $script:CurPath
+                $sel2 = @($script:ListView.SelectedItems)
+                T ($sel2.Count -eq 1 -and [string]$sel2[0].Tag.Root['horseData']['uuid'] -ceq $pickId -and [object]::ReferenceEquals($script:Cur, $sel2[0].Tag) -and $script:HeaderName.Text -ceq (Get-HorseName $sel2[0].Tag) -and [string]$script:StatusFilter.SelectedItem -ceq $agn[1]) 'reload keeps the picked horse selected with the editor on it, and keeps the age filter'
+            }
+            $script:StatusFilter.SelectedIndex = 0; Update-List
+        }
         Show-Horse $script:ListView.Items[0].Tag      # (a form that was never shown does not raise list events)
         T ($null -ne $script:Cur -and $script:HeaderName.Text.Length -gt 0 -and $script:ChipFlow.Controls.Count -gt 0) "selecting a horse fills editor and trait chips ($($script:HeaderName.Text), $($script:ChipFlow.Controls.Count) chips)"
         $nameBox = $script:Binds | Where-Object { $_.Tag.Kind -eq 'text' -and $_.Tag.Path[-1] -eq 'name' } | Select-Object -First 1
@@ -2833,6 +2860,65 @@ function Get-HorseStatusName($rec) { return (Get-DexEntry 'Status' $rec.Root['ho
 
 # unborn foals (negative age) are a pregnancy spoiler: hidden from every list while Spoiler free is on
 function Test-UnbornHidden($age) { return [bool]($script:SpoilerFree -and (ConvertTo-Double $age) -lt 0) }
+# ---- age groups (Baby 0-3 still lives with its mum, Yearling 4-11, Adult 12 and up) and list sorting: shared by the Ferry list and the savestate list
+function Get-AgeGroupKey($age) {
+    $a = ConvertTo-Double $age
+    if ($a -lt 0) { return 'unborn' }; if ($a -lt 4) { return 'baby' }; if ($a -lt 12) { return 'yearling' }; return 'adult'
+}
+function Get-AgeGroupNames { return @((Get-Tr 'Baby (age 0-3, with mum)'), (Get-Tr 'Yearling (age 4-11)'), (Get-Tr 'Adult (age 12 and up)')) }
+function Test-AgeFilter([string]$filter, $age) {
+    # $null = this filter entry is not an age group (a status or a list name); otherwise: does this age belong to the chosen group?
+    $i = [Array]::IndexOf(@(Get-AgeGroupNames), $filter); if ($i -lt 0) { return $null }
+    return ((Get-AgeGroupKey $age) -eq @('baby', 'yearling', 'adult')[$i])
+}
+function Get-SortModes { return @((Get-Tr 'Sort: name (A-Z)'), (Get-Tr 'Sort: age, youngest first'), (Get-Tr 'Sort: age, oldest first'), (Get-Tr 'Sort: gender, then name'), (Get-Tr 'Sort: gender, then age')) }
+function Get-SortProps([int]$mode) {
+    # property list for Sort-Object over rows that carry NameKey (lower-case name), Age and Gen (0 mare, 1 stallion, 2 gelding)
+    switch ($mode) {
+        1 { return @('Age', 'NameKey') }
+        2 { return @(@{ Expression = 'Age'; Descending = $true }, 'NameKey') }
+        3 { return @('Gen', 'NameKey') }
+        4 { return @('Gen', 'Age', 'NameKey') }
+        default { return @('NameKey') }
+    }
+}
+$script:FerryIdOf = { param($t) [string]$t.Root['horseData']['uuid'] }
+$script:SvIdOf = { param($t) ([string]$t.Sec + '/' + [string]$t.Id) }
+function Get-ListAnchor($lv, [scriptblock]$idOf) {
+    # remember what the list looks like before it is rebuilt: the horse on top, and where the picked horse sits on screen
+    $a = @{ TopId = ''; SelId = ''; Offset = 0 }
+    try {
+        if (-not $lv.IsHandleCreated -or $lv.Items.Count -eq 0) { return $a }
+        $top = $lv.TopItem; if (-not $top) { return $a }
+        $a.TopId = [string](& $idOf $top.Tag)
+        $sel = $null; foreach ($s in $lv.SelectedItems) { $sel = $s; break }
+        if ($sel) {
+            $rows = [Math]::Max(1, [int][Math]::Floor($lv.ClientSize.Height / [Math]::Max(1, $top.Bounds.Height))); $off = $sel.Index - $top.Index
+            if ($off -ge 0 -and $off -lt $rows) { $a.SelId = [string](& $idOf $sel.Tag); $a.Offset = $off }
+        }
+    } catch {}
+    return $a
+}
+function Restore-ListAnchor($lv, $a, [scriptblock]$idOf) {
+    # after a rebuild: the picked horse goes back to the same spot on screen; failing that, the horse that was on top stays on top
+    try {
+        if (-not $lv.IsHandleCreated -or $lv.Items.Count -eq 0 -or -not ($a.SelId -or $a.TopId)) { return }
+        $topIt = $null; $selIt = $null
+        foreach ($it in $lv.Items) {
+            $id = [string](& $idOf $it.Tag)
+            if (-not $selIt -and $a.SelId -and $id -ceq $a.SelId) { $selIt = $it }
+            if (-not $topIt -and $a.TopId -and $id -ceq $a.TopId) { $topIt = $it }
+        }
+        if ($selIt) { $lv.TopItem = $lv.Items[[Math]::Max(0, $selIt.Index - [int]$a.Offset)] } elseif ($topIt) { $lv.TopItem = $topIt }
+    } catch {}
+}
+function Sync-EditorToSelection {
+    # make the editor on the right match what is picked in the Ferry list
+    $sel = @($script:ListView.SelectedItems)
+    if ($sel.Count -eq 1) { if ($sel[0].Tag -ne $script:Cur) { Show-Horse $sel[0].Tag } }
+    elseif ($sel.Count -eq 0) { Show-Horse $null }
+    else { $script:Tabs.Enabled = $true; $script:Tabs.Visible = $false; $script:ChipFlow.Controls.Clear(); $script:HeaderName.Text = "$($sel.Count) horses selected"; $script:HeaderSub.Text = 'Use Export to share them, or pick a single horse to edit.' }
+}
 function New-SearchBox($tb, [string]$hint) {
     # a rounded search field: magnifier, hint text, a clear button, and a coloured outline while it has the keyboard
     $p = New-Object Windows.Forms.Panel; $p.Dock = 'Fill'; $p.Height = 38; $p.Margin = New-Object Windows.Forms.Padding(0, 0, 0, 8); $p.Padding = New-Object Windows.Forms.Padding(38, 9, 34, 5); $p.Cursor = 'IBeam'
@@ -2871,31 +2957,43 @@ function Focus-Search {
     $t = $(if ($script:Mode -eq 'save') { $script:SvUi.Search } else { $script:Search }); if ($t) { $t.Focus(); $t.SelectAll() }
 }
 function Update-List {
-    $sel = @($script:ListView.SelectedItems | ForEach-Object { $_.Tag })
+    $lv = $script:ListView
+    $selIds = @($lv.SelectedItems | ForEach-Object { [string]$_.Tag.Root['horseData']['uuid'] })      # by id: a reload creates new horse objects
+    $anchor = Get-ListAnchor $lv $script:FerryIdOf
     $q = $script:Search.Text.Trim().ToLower(); $stat = [string]$script:StatusFilter.SelectedItem
-    $script:ListView.BeginUpdate(); $script:ListView.Items.Clear()
-    if ($script:SaveRec) {
-        $sr = $script:SaveRec; $it = New-Object Windows.Forms.ListViewItem(((Get-HorseName $sr) + '  [savestate]'))
-        [void]$it.SubItems.Add((Get-TraitString $sr)); [void]$it.SubItems.Add([string](ConvertTo-Double $sr.Root['horseData']['age']))
-        $it.Tag = $sr; $it.BackColor = $script:Pal.save.Tint; $it.ForeColor = $script:Pal.save.Ink; [void]$script:ListView.Items.Add($it); $it.Selected = $true
-    }
-    foreach ($rec in ($script:Horses | Sort-Object { (Get-HorseName $_).ToLower() })) {
-        if (Test-UnbornHidden $rec.Root['horseData']['age']) { continue }
-        $name = Get-HorseName $rec
-        if ($q -and $name.ToLower().IndexOf($q) -lt 0) { continue }
-        $st = Get-HorseStatusName $rec
-        if ($stat -and $stat -ne 'All statuses' -and $st -ne $stat) { continue }
-        $it = New-Object Windows.Forms.ListViewItem(($name + $(if ($rec.Dirty) { ' *' } else { '' })))
-        [void]$it.SubItems.Add((Get-TraitString $rec))
-        [void]$it.SubItems.Add([string](ConvertTo-Double $rec.Root['horseData']['age']))
-        $it.Tag = $rec
-        if ($rec.ThumbKey) { $it.ImageKey = $rec.ThumbKey }
-        [void]$script:ListView.Items.Add($it)
-        if (-not $script:SaveRec -and $sel -contains $rec) { $it.Selected = $true }
-    }
-    $script:ListView.EndUpdate()
+    $mode = $(if ($script:SortBox -and $script:SortBox.SelectedIndex -ge 0) { $script:SortBox.SelectedIndex } else { 0 })
+    # rebuilding the list must not blank the editor in between (clearing the list raises a "nothing picked" event, and clicks then land on empty space)
+    $wasLoading = $script:Loading; $script:Loading = $true
+    try {
+        $lv.BeginUpdate(); $lv.Items.Clear()
+        if ($script:SaveRec) {
+            $sr = $script:SaveRec; $it = New-Object Windows.Forms.ListViewItem(((Get-HorseName $sr) + '  [savestate]'))
+            [void]$it.SubItems.Add((Get-TraitString $sr)); [void]$it.SubItems.Add([string](ConvertTo-Double $sr.Root['horseData']['age']))
+            $it.Tag = $sr; $it.BackColor = $script:Pal.save.Tint; $it.ForeColor = $script:Pal.save.Ink; [void]$lv.Items.Add($it); $it.Selected = $true
+        }
+        $rows = @(foreach ($rec in $script:Horses) { $hd = $rec.Root['horseData']; [pscustomobject]@{ Rec = $rec; NameKey = (Get-HorseName $rec).ToLower(); Age = (ConvertTo-Double $hd['age']); Gen = [int](ConvertTo-Double $hd['gender']) } })
+        foreach ($row in @($rows | Sort-Object -Property @(Get-SortProps $mode))) {
+            $rec = $row.Rec
+            if (Test-UnbornHidden $rec.Root['horseData']['age']) { continue }
+            $name = Get-HorseName $rec
+            if ($q -and $name.ToLower().IndexOf($q) -lt 0) { continue }
+            if ($stat -and $stat -ne 'All statuses') {
+                $ag = Test-AgeFilter $stat $row.Age
+                if ($null -ne $ag) { if (-not $ag) { continue } } elseif ((Get-HorseStatusName $rec) -ne $stat) { continue }
+            }
+            $it = New-Object Windows.Forms.ListViewItem(($name + $(if ($rec.Dirty) { ' *' } else { '' })))
+            [void]$it.SubItems.Add((Get-TraitString $rec))
+            [void]$it.SubItems.Add([string]$row.Age)
+            $it.Tag = $rec
+            if ($rec.ThumbKey) { $it.ImageKey = $rec.ThumbKey }
+            [void]$lv.Items.Add($it)
+            if (-not $script:SaveRec -and $selIds -contains [string]$rec.Root['horseData']['uuid']) { $it.Selected = $true }
+        }
+    } finally { $lv.EndUpdate(); $script:Loading = $wasLoading }
+    Restore-ListAnchor $lv $anchor $script:FerryIdOf
     $totalShown = @($script:Horses | Where-Object { -not (Test-UnbornHidden $_.Root['horseData']['age']) }).Count   # the total must not give the hidden foals away either
-    $script:CountLabel.Text = "$($script:ListView.Items.Count - $(if ($script:SaveRec) { 1 } else { 0 })) of $totalShown horses"
+    $script:CountLabel.Text = "$($lv.Items.Count - $(if ($script:SaveRec) { 1 } else { 0 })) of $totalShown horses"
+    if ($selIds.Count -and -not $wasLoading) { Sync-EditorToSelection }
 }
 function Get-Thumb([string]$pngPath, [int]$size) {
     try {
@@ -2913,7 +3011,7 @@ function Get-FolderSignature([string]$path) {
     return ($parts -join '|')
 }
 function Import-Folder([string]$path) {
-    $selIds = @($script:ListView.SelectedItems | ForEach-Object { [string]$_.Tag.Root['horseData']['uuid'] })
+    $prevStat = [string]$script:StatusFilter.SelectedItem
     $script:CurPath = $path
     $cp = Get-CustomPath 'horsesPath'
     $script:IsLive = ($path.TrimEnd('\') -ieq $script:LiveDefault.TrimEnd('\')) -or ($cp -and $path.TrimEnd('\') -ieq $cp.TrimEnd('\'))
@@ -2931,9 +3029,9 @@ function Import-Folder([string]$path) {
             } catch { $errors += "$($f.Name): $($_.Exception.Message)" }
         }
     }
-    $statuses = @('All statuses') + @($script:Horses | ForEach-Object { Get-HorseStatusName $_ } | Sort-Object -Unique)
+    $statuses = @('All statuses') + @(Get-AgeGroupNames) + @($script:Horses | ForEach-Object { Get-HorseStatusName $_ } | Sort-Object -Unique)
     $script:Loading = $true
-    $script:StatusFilter.Items.Clear(); foreach ($s in $statuses) { [void]$script:StatusFilter.Items.Add($s) }; $script:StatusFilter.SelectedIndex = 0
+    $script:StatusFilter.Items.Clear(); foreach ($s in $statuses) { [void]$script:StatusFilter.Items.Add($s) }; $script:StatusFilter.SelectedIndex = [Math]::Max(0, $script:StatusFilter.Items.IndexOf($prevStat))
     $script:Loading = $false
     $dam = @(Find-DamagedHorses $path)
     $script:DamagedCount = $dam.Count
@@ -2942,8 +3040,7 @@ function Import-Folder([string]$path) {
     if ($dam.Count) { $msg += "     $($dam.Count) damaged file(s) - press Repair kit" }
     $script:Status.Text = $msg
     $script:Sig = Get-FolderSignature $path
-    Update-List; Show-Horse $null; Update-Title
-    if ($selIds.Count) { foreach ($it in $script:ListView.Items) { if ($selIds -contains [string]$it.Tag.Root['horseData']['uuid']) { $it.Selected = $true } } }
+    Update-List; if ($script:ListView.SelectedItems.Count -eq 0) { Show-Horse $null }; Update-Title
 }
 function Save-All {
     $dirty = @($script:Horses | Where-Object { $_.Dirty })
@@ -3806,19 +3903,26 @@ function Update-SvList {
     $ui = $script:SvUi; $m = $script:Sv.Model; if (-not $m) { return }
     $q = $ui.Search.Text.Trim().ToLower(); $sec = [string]$ui.SecFilter.SelectedItem
     $keep = $script:Sv.Cur
+    $mode = $(if ($ui.Sort -and $ui.Sort.SelectedIndex -ge 0) { $ui.Sort.SelectedIndex } else { 0 })
+    $anchor = Get-ListAnchor $ui.List $script:SvIdOf
+    $rows = @(foreach ($h in (Get-SaveHorses $m.Root)) { [pscustomobject]@{ H = $h; Prio = $h.Prio; NameKey = $h.Name.ToLower(); Age = (ConvertTo-Double $h.Obj['age']); Gen = [int](ConvertTo-Double $h.Obj['gender']) } })
+    $sorted = @($rows | Sort-Object -Property (@('Prio') + @(Get-SortProps $mode)))
     $ui.List.BeginUpdate(); $ui.List.Items.Clear()
-    $sorted = @(Get-SaveHorses $m.Root | Sort-Object { $_.Prio }, { $_.Name.ToLower() })
-    foreach ($h in $sorted) {
+    foreach ($row in $sorted) {
+        $h = $row.H
         if (Test-UnbornHidden $h.Obj['age']) { continue }
         if ($q -and $h.Name.ToLower().IndexOf($q) -lt 0) { continue }
-        if ($sec -and $sec -ne 'All lists' -and $h.Label -ne $sec) { continue }
+        if ($sec -and $sec -ne 'All lists') {
+            $ag = Test-AgeFilter $sec $row.Age
+            if ($null -ne $ag) { if (-not $ag) { continue } } elseif ($h.Label -ne $sec) { continue }
+        }
         $it = New-Object Windows.Forms.ListViewItem($h.Name)
-        [void]$it.SubItems.Add($h.Label); [void]$it.SubItems.Add((Get-DexEntry 'Gender' $h.Obj['gender']).Sym); [void]$it.SubItems.Add([string](ConvertTo-Double $h.Obj['age']))
+        [void]$it.SubItems.Add($h.Label); [void]$it.SubItems.Add((Get-DexEntry 'Gender' $h.Obj['gender']).Sym); [void]$it.SubItems.Add([string]$row.Age)
         $it.Tag = $h; if ($h.Sec -eq 'pastHorses') { $it.ForeColor = $script:Muted }
         [void]$ui.List.Items.Add($it)
         if ($keep -and $keep.Id -ceq $h.Id -and $keep.Sec -eq $h.Sec) { $it.Selected = $true }
     }
-    $ui.List.EndUpdate(); $ui.Count.Text = "$($ui.List.Items.Count) shown"
+    $ui.List.EndUpdate(); Restore-ListAnchor $ui.List $anchor $script:SvIdOf; $ui.Count.Text = "$($ui.List.Items.Count) shown"
 }
 function Show-SvHorse($h) { Invoke-NoFlicker { Show-SvHorseCore $h } }
 function Show-SvHorseCore($h) {
@@ -3943,20 +4047,28 @@ function Initialize-SavePanel {
     # --- horses tab
     $hs = New-Object Windows.Forms.TableLayoutPanel; $hs.Dock = 'Fill'; $hs.ColumnCount = 2; $hs.RowCount = 1
     [void]$hs.ColumnStyles.Add((New-Object Windows.Forms.ColumnStyle('Absolute', 430))); [void]$hs.ColumnStyles.Add((New-Object Windows.Forms.ColumnStyle('Percent', 100)))
-    $lf = New-Object Windows.Forms.TableLayoutPanel; $lf.Dock = 'Fill'; $lf.ColumnCount = 1; $lf.RowCount = 4; $lf.Margin = New-Object Windows.Forms.Padding(0, 0, 14, 0)
-    foreach ($rs in 'AutoSize', 'AutoSize', 'Percent', 'AutoSize') { if ($rs -eq 'Percent') { [void]$lf.RowStyles.Add((New-Object Windows.Forms.RowStyle('Percent', 100))) } else { [void]$lf.RowStyles.Add((New-Object Windows.Forms.RowStyle($rs))) } }
+    $lf = New-Object Windows.Forms.TableLayoutPanel; $lf.Dock = 'Fill'; $lf.ColumnCount = 1; $lf.RowCount = 5; $lf.Margin = New-Object Windows.Forms.Padding(0, 0, 14, 0)
+    foreach ($rs in 'AutoSize', 'AutoSize', 'AutoSize', 'Percent', 'AutoSize') { if ($rs -eq 'Percent') { [void]$lf.RowStyles.Add((New-Object Windows.Forms.RowStyle('Percent', 100))) } else { [void]$lf.RowStyles.Add((New-Object Windows.Forms.RowStyle($rs))) } }
     $ui.Search = New-Object Windows.Forms.TextBox; $ui.Search.Dock = 'Fill'; $ui.Search.BorderStyle = 'FixedSingle'; $ui.Search.Margin = New-Object Windows.Forms.Padding(0, 0, 0, 8)
     $ui.SearchTm = New-Object Windows.Forms.Timer; $ui.SearchTm.Interval = 160; $ui.SearchTm.Add_Tick({ $script:SvUi.SearchTm.Stop(); if ($script:Sv.Model) { Update-SvList } })
     $ui.Search.Add_TextChanged({ $script:SvUi.SearchTm.Stop(); $script:SvUi.SearchTm.Start() })
     $ui.SecFilter = New-Object Windows.Forms.ComboBox; $ui.SecFilter.DropDownStyle = 'DropDownList'; $ui.SecFilter.Dock = 'Fill'; $ui.SecFilter.FlatStyle = 'Flat'; $ui.SecFilter.Margin = New-Object Windows.Forms.Padding(0, 0, 0, 8)
-    [void]$ui.SecFilter.Items.Add('All lists'); foreach ($s in $script:SaveSecs) { [void]$ui.SecFilter.Items.Add($s.Label) }; [void]$ui.SecFilter.Items.Add('Cover request'); $ui.SecFilter.SelectedIndex = 0
+    [void]$ui.SecFilter.Items.Add('All lists'); foreach ($s in $script:SaveSecs) { [void]$ui.SecFilter.Items.Add($s.Label) }; [void]$ui.SecFilter.Items.Add('Cover request'); foreach ($agn in (Get-AgeGroupNames)) { [void]$ui.SecFilter.Items.Add($agn) }; $ui.SecFilter.SelectedIndex = 0
     $ui.SecFilter.Add_SelectedIndexChanged({ if ($script:Sv.Model) { Update-SvList } })
+    $ui.Sort = New-Object Windows.Forms.ComboBox; $ui.Sort.DropDownStyle = 'DropDownList'; $ui.Sort.Dock = 'Fill'; $ui.Sort.FlatStyle = 'Flat'; $ui.Sort.Margin = New-Object Windows.Forms.Padding(0, 0, 0, 8)
+    foreach ($smx in (Get-SortModes)) { [void]$ui.Sort.Items.Add($smx) }
+    $ui.Sort.SelectedIndex = $(if ($script:SortBox -and $script:SortBox.SelectedIndex -ge 0) { $script:SortBox.SelectedIndex } else { 0 })
+    $ui.Sort.Add_SelectedIndexChanged({
+            $ix = $script:SvUi.Sort.SelectedIndex; if (-not $script:Headless) { Set-Setting 'horseSort' $ix }
+            if ($script:SortBox -and $script:SortBox.SelectedIndex -ne $ix) { $script:SortBox.SelectedIndex = $ix }
+            if ($script:Sv.Model) { Update-SvList }
+        })
     $ui.List = New-Object Windows.Forms.ListView; $ui.List.Dock = 'Fill'; $ui.List.View = 'Details'; $ui.List.FullRowSelect = $true; $ui.List.HideSelection = $false; $ui.List.MultiSelect = $false; $ui.List.BorderStyle = 'None'; $ui.List.BackColor = $script:Card; $ui.List.HeaderStyle = 'None'
     [void]$ui.List.Columns.Add('Name', 190); [void]$ui.List.Columns.Add('List', 130); [void]$ui.List.Columns.Add('', 36); [void]$ui.List.Columns.Add('Age', 50)
     $ui.List.Add_SelectedIndexChanged({ $sel = @($script:SvUi.List.SelectedItems); if ($sel.Count -eq 1) { Show-SvHorse $sel[0].Tag } })
     $ui.List.Add_DoubleClick({ if ($script:Sv.Cur) { Open-InHorseEditor } })
     $ui.Count = New-SvLabel '' 400; $ui.Count.Margin = New-Object Windows.Forms.Padding(0, 8, 0, 0)
-    $lf.Controls.Add((New-SearchBox $ui.Search 'Search by name...'), 0, 0); $lf.Controls.Add($ui.SecFilter, 0, 1); $lf.Controls.Add($ui.List, 0, 2); $lf.Controls.Add($ui.Count, 0, 3)
+    $lf.Controls.Add((New-SearchBox $ui.Search 'Search by name...'), 0, 0); $lf.Controls.Add($ui.SecFilter, 0, 1); $lf.Controls.Add($ui.Sort, 0, 2); $lf.Controls.Add($ui.List, 0, 3); $lf.Controls.Add($ui.Count, 0, 4)
     $rt = New-Object Windows.Forms.TableLayoutPanel; $rt.Dock = 'Fill'; $rt.ColumnCount = 1; $rt.RowCount = 7
     foreach ($rs in 'AutoSize', 'AutoSize', 'AutoSize', 'Absolute', 'AutoSize', 'AutoSize', 'Percent') { if ($rs -eq 'Percent') { [void]$rt.RowStyles.Add((New-Object Windows.Forms.RowStyle('Percent', 100))) } elseif ($rs -eq 'Absolute') { [void]$rt.RowStyles.Add((New-Object Windows.Forms.RowStyle('Absolute', 150))) } else { [void]$rt.RowStyles.Add((New-Object Windows.Forms.RowStyle($rs))) } }
     $ui.HName = New-Object Windows.Forms.Label; $ui.HName.AutoSize = $true; $ui.HName.Font = New-Object Drawing.Font('Segoe UI Semibold', 18); $ui.HName.Text = 'Pick a horse'
@@ -4196,6 +4308,14 @@ The update did not work. ||| Das Update hat nicht geklappt.
 The update did not work. Nothing was changed. ||| Das Update hat nicht geklappt. Es wurde nichts ver\u00e4ndert.
 Installing the update - Hufschmied restarts in a moment. ||| Update wird installiert - Hufschmied startet gleich neu.
 Search horses by name... ||| Pferde nach Namen suchen...
+Baby (age 0-3, with mum) ||| Baby (Alter 0-3, bei Mama)
+Yearling (age 4-11) ||| J\u00e4hrling (Alter 4-11)
+Adult (age 12 and up) ||| Erwachsen (Alter ab 12)
+Sort: name (A-Z) ||| Sortieren: Name (A-Z)
+Sort: age, youngest first ||| Sortieren: Alter, j\u00fcngste zuerst
+Sort: age, oldest first ||| Sortieren: Alter, \u00e4lteste zuerst
+Sort: gender, then name ||| Sortieren: Geschlecht, dann Name
+Sort: gender, then age ||| Sortieren: Geschlecht, dann Alter
 Search by name... ||| Nach Namen suchen...
 Potentials are hidden (Spoiler free). ||| Potenziale sind verborgen (Spoilerfrei).
 Welcome to Hufschmied ||| Willkommen bei Hufschmied
@@ -5497,6 +5617,16 @@ function New-MainForm {
     $script:StatusFilter = New-Object Windows.Forms.ComboBox; $script:StatusFilter.DropDownStyle = 'DropDownList'; $script:StatusFilter.Dock = 'Fill'; $script:StatusFilter.FlatStyle = 'Flat'; $script:StatusFilter.Margin = New-Object Windows.Forms.Padding(0, 0, 0, 8)
     $script:StatusFilter.Add_SelectedIndexChanged({ if (-not $script:Loading) { Update-List } })
     $left.Controls.Add($script:StatusFilter, 0, 1)
+    $script:SortBox = New-Object Windows.Forms.ComboBox; $script:SortBox.DropDownStyle = 'DropDownList'; $script:SortBox.Dock = 'Fill'; $script:SortBox.FlatStyle = 'Flat'; $script:SortBox.Margin = New-Object Windows.Forms.Padding(0, 0, 0, 8)
+    foreach ($smx in (Get-SortModes)) { [void]$script:SortBox.Items.Add($smx) }
+    $script:SortBox.SelectedIndex = $(if ($script:Headless) { 0 } else { [Math]::Max(0, [Math]::Min($script:SortBox.Items.Count - 1, [int](Get-Setting 'horseSort' 0))) })
+    $script:SortBox.Add_SelectedIndexChanged({
+            if ($script:Loading) { return }
+            $ix = $script:SortBox.SelectedIndex; if (-not $script:Headless) { Set-Setting 'horseSort' $ix }
+            if ($script:SvUi -and $script:SvUi.Sort -and $script:SvUi.Sort.SelectedIndex -ne $ix) { $script:SvUi.Sort.SelectedIndex = $ix }
+            Update-List
+        })
+    $left.Controls.Add($script:SortBox, 0, 2)
     $script:ImgList = New-Object Windows.Forms.ImageList; $script:ImgList.ImageSize = New-Object Drawing.Size(52, 52); $script:ImgList.ColorDepth = 'Depth32Bit'
     $lv = New-Object Windows.Forms.ListView; $lv.Dock = 'Fill'; $lv.View = 'Details'; $lv.FullRowSelect = $true; $lv.MultiSelect = $true; $lv.HideSelection = $false
     $lv.BorderStyle = 'None'; $lv.SmallImageList = $script:ImgList; $lv.BackColor = $script:Card; $lv.HeaderStyle = 'None'; $lv.Font = New-Object Drawing.Font('Segoe UI', 10.5)
@@ -5507,11 +5637,8 @@ function New-MainForm {
             if ($script:SaveRec -and -not ($sel.Count -eq 1 -and $sel[0].Tag -eq $script:SaveRec)) {
                 # picking a Ferry horse leaves the savestate horse editor (its edits stay in the open save)
                 $script:SaveRec = $null; $script:Loading = $true; try { Update-List } finally { $script:Loading = $false }; Set-Mode 'bay'
-                $sel = @($script:ListView.SelectedItems)
             }
-            if ($sel.Count -eq 1) { if ($sel[0].Tag -ne $script:Cur) { Show-Horse $sel[0].Tag } }
-            elseif ($sel.Count -eq 0) { Show-Horse $null }
-            else { $script:Tabs.Enabled = $true; $script:Tabs.Visible = $false; $script:ChipFlow.Controls.Clear(); $script:HeaderName.Text = "$($sel.Count) horses selected"; $script:HeaderSub.Text = 'Use Export to share them, or pick a single horse to edit.' }
+            Sync-EditorToSelection
         })
     $script:ListView = $lv; $left.Controls.Add($lv, 0, 3)
     $script:CountLabel = New-Object Windows.Forms.Label; $script:CountLabel.AutoSize = $true; $script:CountLabel.ForeColor = $script:Muted; $script:CountLabel.Margin = New-Object Windows.Forms.Padding(0, 8, 0, 0)

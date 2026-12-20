@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.88 - 2026-12-20
+
+- Reloading the horse list (Refresh, a change in the horse folder picked up by itself, saving) no longer blanks the editor for a moment, so a click right after a reload no longer lands on empty space. The picked horse stays selected and the editor stays on it.
+- The list keeps its place: after a reload, a new sort order or a filter, the picked horse stays where it was on screen instead of the list jumping back to the top. The chosen status filter also survives a reload.
+- New sort option under the filter, in the Ferry list and in the savestate list: name, age (youngest or oldest first), gender then name, gender then age. The choice is remembered.
+- Age groups in the filter: Baby (age 0-3, still with its mum), Yearling (age 4-11) and Adult (age 12 and up), next to the existing statuses and lists.
+
 ## 0.87 - 2026-12-17
 
 - Help menu: the running version in greyed-out text, a link to the Horses of Hoofprint Bay Discord, and **Check for updates...**.
