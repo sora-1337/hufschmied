@@ -28,8 +28,8 @@ param(
 $ErrorActionPreference = 'Stop'
 $script:Inv = [System.Globalization.CultureInfo]::InvariantCulture
 $script:AppTitle = 'Hufschmied'
-$script:AppVersion = '0.88'
-$script:AppReleased = '2026-12-20'
+$script:AppVersion = '0.89'
+$script:AppReleased = '2026-12-23'
 $script:AppDir = $PSScriptRoot; if (-not $script:AppDir -and $MyInvocation.MyCommand.Path) { $script:AppDir = Split-Path -Parent $MyInvocation.MyCommand.Path }
 $script:LiveDefault = Join-Path ([Environment]::GetFolderPath('UserProfile')) 'AppData\LocalLow\ThogliStudios\Horses of Hoofprint Bay\Saves~\Horses'
 $script:BackupRoot = Join-Path ([Environment]::GetFolderPath('MyDocuments')) 'Hufschmied Backups'
@@ -1096,6 +1096,13 @@ function Invoke-SelfTest([string]$folder) {
                     $chip0 = $script:ChipFlow.Controls[0]; $n0 = $script:ChipFlow.Controls.Count; $oldAge = $ageB.Value; $ageB.Value = [Math]::Min($ageB.Maximum, $oldAge + 1)
                     T ([object]::ReferenceEquals($chip0, $script:ChipFlow.Controls[0]) -and $script:ChipFlow.Controls.Count -eq $n0 -and $script:HeaderSub.Text -eq ('age ' + [double]$ageB.Value)) 'age change updates the header text without rebuilding the trait badges'
                     $ageB.Value = $oldAge
+                    $hdA = $script:Cur.Root['horseData']; $keepA = $hdA['age']; $keepD = $script:Cur.Dirty
+                    $hdA['age'] = New-JInt -4; Show-Horse $script:Cur
+                    $u1 = ($ageB.Value -eq -4 -and $ageB.Maximum -eq -1); $ageB.Value = -1; $u2 = ((ConvertTo-Double $hdA['age']) -eq -1)
+                    $hdA['age'] = $keepA; Show-Horse $script:Cur; $u3 = ($ageB.Minimum -eq 0 -and $ageB.Value -eq [decimal](ConvertTo-Double $keepA) -and (ConvertTo-Double $hdA['age']) -eq (ConvertTo-Double $keepA)); $script:Cur.Dirty = $keepD
+                    T ($u1 -and $u2 -and $u3) 'unborn foals keep their negative age in the editor and it can be changed (shorter pregnancy); born horses cannot go below 0'
+                    $gridA = @{ age = (New-JInt -5) }; $errA = Set-LeafFromText $gridA @('age') '-2'
+                    T (-not $errA -and $gridA['age'].Raw -eq '-2') 'savestate table accepts a negative age'
                 }
                 if ($script:ListView -and $script:Horses.Count) {
                     $sfOld = $script:SpoilerFree; $r0 = $script:Horses[0]; $oldAge = $r0.Root['horseData']['age']; $oldQ = $script:Search.Text; $script:Search.Text = ''
@@ -2046,7 +2053,15 @@ function Set-ControlFromModel($ctl) {
     $ctl.Enabled = $true
     switch ($t.Kind) {
         'text'  { $ctl.Text = $(if ($t.Path.Count -eq 2 -and $t.Path[1] -eq 'name') { Get-CleanName ([string]$v) } else { [string]$v }) }
-        'int'   { $d = [decimal](ConvertTo-Double $v); $ctl.Value = [Math]::Max($ctl.Minimum, [Math]::Min($ctl.Maximum, $d)) }
+        'int'   {
+            $d = [decimal](ConvertTo-Double $v)
+            if ($t.Path[-1] -eq 'age') {
+                # a negative age is an unborn foal; it counts up by one each round, so raising it towards -1 shortens the pregnancy.
+                # Only unborn foals get the minus range (and stay unborn); born horses keep 0 and up.
+                $wl = $script:Loading; $script:Loading = $true
+                try { $ctl.Maximum = 9999; $ctl.Minimum = $(if ($d -lt 0) { -999 } else { 0 }); $ctl.Value = [Math]::Max($ctl.Minimum, [Math]::Min($ctl.Maximum, $d)); if ($d -lt 0) { $ctl.Maximum = -1 } } finally { $script:Loading = $wl }
+            } else { $ctl.Value = [Math]::Max($ctl.Minimum, [Math]::Min($ctl.Maximum, $d)) }
+        }
         'float' { $d = ConvertTo-Double $v; $ctl.Value = [int][Math]::Max(0, [Math]::Min(1000, [Math]::Round($d * 1000))); $t.Label.Text = $d.ToString('0.000000', $script:Inv) }
         'enum'  {
             while ($ctl.Items.Count -gt $t.Base) { $ctl.Items.RemoveAt($ctl.Items.Count - 1); $t.Vals.RemoveAt($t.Vals.Count - 1) }

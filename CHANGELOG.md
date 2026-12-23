@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.89 - 2026-12-23
+
+- Unborn foals keep their negative age in the horse editor and you can change it, for example from -5 to -2, to shorten a pregnancy (-1 is the shortest). Before, the age box stopped at 0. Born horses cannot be set below 0. (Unborn foals are only listed with Spoiler free off.)
+
 ## 0.88 - 2026-12-20
 
 - Reloading the horse list (Refresh, a change in the horse folder picked up by itself, saving) no longer blanks the editor for a moment, so a click right after a reload no longer lands on empty space. The picked horse stays selected and the editor stays on it.

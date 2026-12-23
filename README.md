@@ -1,6 +1,6 @@
 # Hufschmied
 
-**Version 0.88** - released 2026-12-20 - see the [changelog](CHANGELOG.md)
+**Version 0.89** - released 2026-12-23 - see the [changelog](CHANGELOG.md)
 
 This is the source page of: https://www.nexusmods.com/horsesofhoofprintbay/mods/105
 
