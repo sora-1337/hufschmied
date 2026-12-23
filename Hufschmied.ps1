@@ -28,7 +28,7 @@ param(
 $ErrorActionPreference = 'Stop'
 $script:Inv = [System.Globalization.CultureInfo]::InvariantCulture
 $script:AppTitle = 'Hufschmied'
-$script:AppVersion = '0.91'
+$script:AppVersion = '0.92'
 $script:AppReleased = '2026-12-23'
 $script:AppDir = $PSScriptRoot; if (-not $script:AppDir -and $MyInvocation.MyCommand.Path) { $script:AppDir = Split-Path -Parent $MyInvocation.MyCommand.Path }
 $script:LiveDefault = Join-Path ([Environment]::GetFolderPath('UserProfile')) 'AppData\LocalLow\ThogliStudios\Horses of Hoofprint Bay\Saves~\Horses'
@@ -1224,6 +1224,19 @@ function Invoke-SelfTest([string]$folder) {
             T ($ad[1] -gt 100000 -and $ad[0] -lt 100) "adult picture is drawn ($($ad[1]) opaque pixels, starts at x=$($ad[0]))"
             T ($fo[1] -gt 60000 -and $fo[1] -lt $ad[1] -and $fo[0] -gt 100) "foal picture is smaller and framed differently (x=$($fo[0]))"
             T ((Test-HorseFoal $hd0) -eq ((ConvertTo-Double $hd0['age']) -le 12)) 'horses of age 12 or younger use the foal picture'
+            # coat rules, checked against the game's own pictures
+            $base = Get-HorseRenderParams $hd0; for ($k = 6; $k -le 21; $k++) { $base[$k] = 0.0 }
+            $coat = { param($set) $q = [double[]]$base.Clone(); foreach ($kv in $set.GetEnumerator()) { $q[$kv.Key] = [double]$kv.Value }; return , [HorsePng]::Render(0, $q) }
+            $diff = { param($a, $b) $n = 0; for ($i = 0; $i -lt 1920000; $i += 4) { if ([Math]::Abs($a[$i] - $b[$i]) + [Math]::Abs($a[$i + 1] - $b[$i + 1]) + [Math]::Abs($a[$i + 2] - $b[$i + 2]) -gt 24) { $n++ } }; return $n }
+            $plain = & $coat @{}
+            T ((& $diff $plain (& $coat @{ 13 = 0.8 })) -eq 0) 'fine flecks alone show nothing: they only cut holes into the wash'
+            $wash = & $coat @{ 14 = 0.9 }; $cut = & $coat @{ 13 = 0.8; 14 = 0.9 }
+            $holes = & $diff $wash $cut; T ($holes -gt 200 -and $holes -lt (& $diff $plain $wash)) "fine flecks cut holes into the whole-body wash ($holes pixels)"
+            T ((& $diff $plain (& $coat @{ 16 = 0.9 })) -eq 0) 'blanket spots alone show nothing'
+            $dots = & $diff $plain (& $coat @{ 18 = 0.6 }); $dotsCut = & $diff $plain (& $coat @{ 16 = 0.9; 18 = 0.6 })
+            T ($dots -gt 500 -and $dotsCut -lt $dots * 0.6) "blanket spots cut holes into the leopard dots too ($dots -> $dotsCut pixels)"
+            $tiny = & $diff $plain (& $coat @{ 17 = 0.005; 18 = 0.005; 19 = 0.005; 20 = 0.005; 21 = 0.005; 14 = 0.005 })
+            T ($tiny -lt 20) "tiny pattern values do not paint the coat ($tiny pixels)"
             $oldBody = $hd0['bodyHue']; $hd0['bodyHue'] = New-JFloat 0.5; $rec0.Dirty = $true
             T (Test-PicStale $rec0) 'an edited horse shows a redrawn picture instead of the old file'
             Save-HorseRecord $rec0
@@ -1478,7 +1491,8 @@ public class FFPanel : Panel {
 }
 
 public class SoftPic : Control {
-    Bitmap cur, prev; float t = 1f; Timer tm;
+    Bitmap cur, prev; float t = 1f; Timer tm; int lastSet = -100000;
+    public bool Fading { get { return t < 1f; } }
     public Color Backdrop = Color.FromArgb(244, 241, 235); public int Corner = 14;
     float zoom = 1f, panX, panY; bool panning; Point last;
     public event EventHandler ZoomChanged;
@@ -1510,7 +1524,10 @@ public class SoftPic : Control {
             Bitmap nb = value == null ? null : new Bitmap(value);
             if (prev != null) { prev.Dispose(); prev = null; }
             prev = cur; cur = nb;
-            if (prev == null || cur == null) { if (prev != null) { prev.Dispose(); prev = null; } t = 1f; tm.Stop(); }
+            // pictures that follow each other quickly (a slider being dragged) are swapped directly: a fade that keeps
+            // restarting flips between soft and sharp scaling and makes the outlines shimmer
+            int now = Environment.TickCount; bool quick = unchecked(now - lastSet) < 350; lastSet = now;
+            if (quick || prev == null || cur == null) { if (prev != null) { prev.Dispose(); prev = null; } t = 1f; tm.Stop(); }
             else { t = 0.25f; tm.Start(); }
             Invalidate();
         }
@@ -2298,7 +2315,8 @@ public static class HorsePng {
     static Item[][] Sets; static float[] Pts;
     const int W = 800, H = 600;
     static double Sm(double e0, double e1, double x) { double t = (x - e0) / (e1 - e0 + 1e-9); if (t < 0) t = 0; if (t > 1) t = 1; return t * t * (3 - 2 * t); }
-    static double Edge(double m, double s) { if (s <= 0) return 0; double thr = 1 - s; return Sm(thr - 0.02, thr + 0.02, m); }
+    // measured against the game's own pictures: nothing shows below 1 - value, then each layer fades in over its own width w
+    static double Edge(double m, double s, double w) { if (s <= 0) return 0; return Sm(1 - s, 1 - s + w, m); }
     static double Cl(double x) { return x < 0 ? 0 : (x > 1 ? 1 : x); }
     public static string Load(string path) {
         try {
@@ -2355,17 +2373,17 @@ public static class HorsePng {
                     if (anyRoan) {
                         double f = 0;
                         if (p[14] > 0) f = Math.Max(f, Sm(1 - p[14], 1 - p[14] + 0.3, ch[15][i] / 255.0));
-                        if (p[13] > 0) f = Math.Max(f, Sm(1 - p[13], 1 - p[13] + 0.3, ch[14][i] / 255.0));
+                        f *= 1 - Edge(ch[14][i] / 255.0, p[13], 0.04);   // fine flecks are holes cut out of the wash
                         f *= 0.31; r = r * (1 - f) + WHITE[0] * f; g = g * (1 - f) + WHITE[1] * f; b = b * (1 - f) + WHITE[2] * f;
                     }
                     double w = 0;
-                    if (it.Param == 0) w = Edge(ch[6][i] / 255.0, p[6]);
-                    else if (it.Param == 1) w = Edge(ch[5][i] / 255.0, p[8]);
-                    else if (it.Param == 2) w = Math.Max(Edge(ch[6][i] / 255.0, p[7]), Edge(ch[5][i] / 255.0, p[9]));
-                    for (int c = 0; c < 3; c++) w = Math.Max(w, Edge(ch[8 + c][i] / 255.0, p[19 + c]));
+                    if (it.Param == 0) w = Edge(ch[6][i] / 255.0, p[6], 0.02);
+                    else if (it.Param == 1) w = Edge(ch[5][i] / 255.0, p[8], 0.02);
+                    else if (it.Param == 2) w = Math.Max(Edge(ch[6][i] / 255.0, p[7], 0.02), Edge(ch[5][i] / 255.0, p[9], 0.02));
+                    for (int c = 0; c < 3; c++) w = Math.Max(w, Edge(ch[8 + c][i] / 255.0, p[19 + c], 0.1));
                     if (anyApp) {
-                        double blanket = Edge(ch[17][i] / 255.0, p[17]), spots = Edge(ch[16][i] / 255.0, p[16]), dots = Edge(ch[18][i] / 255.0, p[18]);
-                        w = Math.Max(w, Math.Max(blanket * (1 - spots), dots));
+                        double blanket = Edge(ch[17][i] / 255.0, p[17], 0.07), spots = Edge(ch[16][i] / 255.0, p[16], 0.07), dots = Edge(ch[18][i] / 255.0, p[18], 0.22);
+                        w = Math.Max(w, Math.Max(blanket, dots) * (1 - spots));   // blanket spots cut holes through blanket and leopard dots
                     }
                     if (it.Param == 2 && anyTob) {
                         double patch = 0; for (int c = 0; c < 3; c++) patch = Math.Max(patch, Sm(p[10 + c], p[10 + c] + 0.01, ch[11 + c][i] / 255.0));
@@ -2810,7 +2828,8 @@ function Show-Image($rec) {
     if (-not $bmp -and $rec -and $rec.Png) { try { $bytes = [IO.File]::ReadAllBytes($rec.Png); $ms = New-Object IO.MemoryStream(, $bytes); $bmp = [Drawing.Image]::FromStream($ms) } catch {} }
     Set-PreviewImages $bmp
     if ($script:PicHint) { $script:PicHint.Visible = [bool]($rec -and -not $live -and -not (Test-HorsePngAvailable)) }
-    if ($script:PvPanel) { $script:PvPanel.Title = $(if ($rec) { Get-HorseName $rec } else { '' }); $script:PvPanel.Invalidate() }
+    # redraw the card only when its title changes: repainting it for every new picture made the whole card blink while dragging a slider
+    if ($script:PvPanel) { $title = [string]$(if ($rec) { Get-HorseName $rec } else { '' }); if ($script:PvPanel.Title -cne $title) { $script:PvPanel.Title = $title; $script:PvPanel.Invalidate() } }
 }
 # ---- calm repaints: one atomic redraw instead of a flicker per control (WM_SETREDRAW on the whole form) ----
 $script:PaintDepth = 0

@@ -31,10 +31,11 @@ HOOF_LIGHT = np.array([187, 157, 122], np.float32) / 255
 LW = None
 def _tex(n):
     return tex(n)
-def edge(mask, strength, blur=0.02):
+def edge(mask, strength, width=0.02):
+    # nothing shows below 1 - strength, then the layer fades in over `width`
     if strength <= 0: return np.zeros_like(mask)
     thr = 1 - strength
-    return smooth(thr - blur, thr + blur, mask)
+    return smooth(thr, thr + width, mask)
 
 def shade_horsepattern(P, u, v, name, hoofk=None):
     n = len(u)
@@ -49,8 +50,8 @@ def shade_horsepattern(P, u, v, name, hoofk=None):
     col = body * (1 - t[:, None]) + mane * t[:, None]
     if max(P.roan) > 0:
         rm = sample(_tex('sc-horseanim-roan'), u, v)
-        f = np.maximum(smooth(1 - P.roan[1], 1 - P.roan[1] + 0.3, rm[:, 1]) if P.roan[1] > 0 else 0 * v,
-                       smooth(1 - P.roan[0], 1 - P.roan[0] + 0.3, rm[:, 0]) if P.roan[0] > 0 else 0 * v)
+        f = smooth(1 - P.roan[1], 1 - P.roan[1] + 0.3, rm[:, 1]) if P.roan[1] > 0 else 0 * v
+        f = f * (1 - edge(rm[:, 0], P.roan[0], 0.04))      # fine flecks are holes cut out of the wash
         col = col * (1 - 0.31 * f[:, None]) + WHITE * (0.31 * f[:, None])
     lw = sample(_tex('sc-horseanim-legWhites'), u, v)
     w = np.zeros(n, np.float32)
@@ -59,13 +60,13 @@ def shade_horsepattern(P, u, v, name, hoofk=None):
     elif name == 'SpriteBodyColor': w = np.maximum(edge(lw[:, 2], P.legw[1]), edge(lw[:, 1], P.legw[3]))
     # head markings (guess: channel c with strength c)
     hm = sample(_tex('sc-horseanim-headMarkings'), u, v)
-    for c in range(3): w = np.maximum(w, edge(hm[:, c], P.head[c]))
+    for c in range(3): w = np.maximum(w, edge(hm[:, c], P.head[c], 0.1))
     if max(P.app) > 0:
         am = sample(_tex('sc-horseanim-appaloosa'), u, v)
-        blanket = edge(am[:, 1], P.app[1])
-        spots = edge(am[:, 0], P.app[0])
-        dots = edge(am[:, 2], P.app[2])
-        w = np.maximum(w, np.maximum(blanket * (1 - spots), dots))
+        blanket = edge(am[:, 1], P.app[1], 0.07)
+        spots = edge(am[:, 0], P.app[0], 0.07)
+        dots = edge(am[:, 2], P.app[2], 0.22)
+        w = np.maximum(w, np.maximum(blanket, dots) * (1 - spots))
     if name in ('SpriteBodyColor',) and max(P.tob) > 0:
         tb = sample(_tex('sc-horseanim-tobiano_subtractive'), u, v)
         patch = np.zeros(n, np.float32)

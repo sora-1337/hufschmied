@@ -29,8 +29,10 @@ Fitted shader rules (u,v = sprite texture coords):
 Further fitted rules (second pass):
 - Black points strength: t = (1 - smoothstep(0.27, 0.395, v)) * (1 - 0.5*smoothstep(-0.03, 0.12, maneBrightness - bodyBrightness)).
   i.e. legs fade fully to ManeCol when the mane is darker than the body, only halfway when it is brighter.
-- Roan (body+leg colour sprites): mix toward white (250,234,226) by 0.31 * smoothstep(thr, thr+0.3, roan.tex ch1), thr = 1 - roan.y; ch0/x same form.
-- Appaloosa: blanket white where appaloosa.tex ch1 > 1 - y; coloured spots inside it where ch0 > 1 - x; white dots anywhere where ch2 > 1 - z.
+- Pattern edges (measured against game pictures): nothing shows below `thr = 1 - value`, then each layer fades in over its own width w, `smoothstep(thr, thr+w, mask)`. Widths: leg whites 0.02, head markings 0.1, blanket and blanket spots 0.07, leopard dots 0.22, roan wash 0.3.
+- Roan (body+leg colour sprites): mix toward white (250,234,226) by 0.31 * wash, wash from roan.tex ch1 and roan.y. Fine flecks (ch0, roan.x) are holes cut out of the wash; without wash they show nothing.
+- Appaloosa: white = max(blanket (ch1, y), dots (ch2, z)) * (1 - spots (ch0, x)). Blanket spots cut holes through both; they do not touch leg whites or head markings.
+- Not drawn yet: the appaloosa hoof stripes (the game stripes the hooves from the blanket channel).
 - Tobiano on the mane (SpriteMane only; tail/maneFront are not affected): mane_areas.png blue channel is a discrete
   area id = round(b / 0.1235) = 1..8 along the mane. Each area is cream-white when the tobiano rule
   (any mask_c > strength_c => patch) is NOT met at one fixed body UV point. The 8 points are in tools/render/mane_points.json.

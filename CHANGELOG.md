@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.92 - 2026-12-23
+
+Horse pictures now follow the game's coat rules much more closely:
+
+- Roan "Fine flecks" are holes cut out of the "Whole-body wash" (they were painted white on top).
+- Appaloosa "Blanket spots" also cut holes into the leopard dots.
+- Leopard dots are smaller and softer, like in the game. Blanket and head markings have softer edges.
+- Fixed: a pattern value close to 100% could lay a pale veil over the whole horse.
+
+Looks studio: no more flicker while dragging a slider (the preview card blinked, and the outlines shimmered).
+
+Pictures that were already saved change only when they are redrawn.
+
 ## 0.91 - 2026-12-23
 
 - Looks studio: the "Unused" slider under Roan is gone. The value in the horse file is left as it is.
