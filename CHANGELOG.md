@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.93 - 2026-12-23
+
+- "Sort: gender, then age (all lists mixed)": in the savestate horse list this order now ignores the lists (yard, history and so on) and sorts every horse by gender, then age. The other orders stay grouped by list.
+
 ## 0.92 - 2026-12-23
 
 Horse pictures now follow the game's coat rules much more closely:

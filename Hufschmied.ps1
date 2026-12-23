@@ -28,7 +28,7 @@ param(
 $ErrorActionPreference = 'Stop'
 $script:Inv = [System.Globalization.CultureInfo]::InvariantCulture
 $script:AppTitle = 'Hufschmied'
-$script:AppVersion = '0.92'
+$script:AppVersion = '0.93'
 $script:AppReleased = '2026-12-23'
 $script:AppDir = $PSScriptRoot; if (-not $script:AppDir -and $MyInvocation.MyCommand.Path) { $script:AppDir = Split-Path -Parent $MyInvocation.MyCommand.Path }
 $script:LiveDefault = Join-Path ([Environment]::GetFolderPath('UserProfile')) 'AppData\LocalLow\ThogliStudios\Horses of Hoofprint Bay\Saves~\Horses'
@@ -946,6 +946,9 @@ function Invoke-SelfTest([string]$folder) {
         }
         $script:SortBox.SelectedIndex = 0; Update-List
         T ($okS) 'sort options: age (both ways) and gender (then name / then age) order the list'
+        $mix = @(@(1, 2, 3, 'a'), @(3, 0, 9, 'b'), @(1, 0, 40, 'c'), @(3, 1, 1, 'd'), @(2, 0, -2, 'e') | ForEach-Object { [pscustomobject]@{ Prio = $_[0]; Gen = $_[1]; Age = [double]$_[2]; NameKey = $_[3] } })
+        T ((@($mix | Sort-Object -Property @(Get-SvSortProps 4) | ForEach-Object NameKey) -join '') -ceq 'ebcda') 'savestate list: gender, then age sorts hard across all lists'
+        T ((@($mix | Sort-Object -Property @(Get-SvSortProps 0) | ForEach-Object NameKey) -join '') -ceq 'acebd') 'savestate list: the other orders stay grouped by list'
         if ($script:ListView.Items.Count -gt 3) {
             $script:StatusFilter.SelectedIndex = $ixY; Update-List
             if ($script:ListView.Items.Count -gt 1) {
@@ -2958,7 +2961,7 @@ function Test-AgeFilter([string]$filter, $age) {
     $i = [Array]::IndexOf(@(Get-AgeGroupNames), $filter); if ($i -lt 0) { return $null }
     return ((Get-AgeGroupKey $age) -eq @('baby', 'yearling', 'adult')[$i])
 }
-function Get-SortModes { return @((Get-Tr 'Sort: name (A-Z)'), (Get-Tr 'Sort: age, youngest first'), (Get-Tr 'Sort: age, oldest first'), (Get-Tr 'Sort: gender, then name'), (Get-Tr 'Sort: gender, then age')) }
+function Get-SortModes { return @((Get-Tr 'Sort: name (A-Z)'), (Get-Tr 'Sort: age, youngest first'), (Get-Tr 'Sort: age, oldest first'), (Get-Tr 'Sort: gender, then name'), (Get-Tr 'Sort: gender, then age (all lists mixed)')) }
 function Get-SortProps([int]$mode) {
     # property list for Sort-Object over rows that carry NameKey (lower-case name), Age and Gen (0 mare, 1 stallion, 2 gelding)
     switch ($mode) {
@@ -2968,6 +2971,11 @@ function Get-SortProps([int]$mode) {
         4 { return @('Gen', 'Age', 'NameKey') }
         default { return @('NameKey') }
     }
+}
+function Get-SvSortProps([int]$mode) {
+    # the savestate list stays grouped by list (yard, history, ...) except for 'gender, then age', which is one hard sort across all of them
+    if ($mode -eq 4) { return @(Get-SortProps $mode) }
+    return @('Prio') + @(Get-SortProps $mode)
 }
 $script:FerryIdOf = { param($t) [string]$t.Root['horseData']['uuid'] }
 $script:SvIdOf = { param($t) ([string]$t.Sec + '/' + [string]$t.Id) }
@@ -3993,7 +4001,7 @@ function Update-SvList {
     $mode = $(if ($ui.Sort -and $ui.Sort.SelectedIndex -ge 0) { $ui.Sort.SelectedIndex } else { 0 })
     $anchor = Get-ListAnchor $ui.List $script:SvIdOf
     $rows = @(foreach ($h in (Get-SaveHorses $m.Root)) { [pscustomobject]@{ H = $h; Prio = $h.Prio; NameKey = $h.Name.ToLower(); Age = (ConvertTo-Double $h.Obj['age']); Gen = [int](ConvertTo-Double $h.Obj['gender']) } })
-    $sorted = @($rows | Sort-Object -Property (@('Prio') + @(Get-SortProps $mode)))
+    $sorted = @($rows | Sort-Object -Property @(Get-SvSortProps $mode))
     $ui.List.BeginUpdate(); $ui.List.Items.Clear()
     foreach ($row in $sorted) {
         $h = $row.H
@@ -4404,7 +4412,7 @@ Sort: name (A-Z) ||| Sortieren: Name (A-Z)
 Sort: age, youngest first ||| Sortieren: Alter, j\u00fcngste zuerst
 Sort: age, oldest first ||| Sortieren: Alter, \u00e4lteste zuerst
 Sort: gender, then name ||| Sortieren: Geschlecht, dann Name
-Sort: gender, then age ||| Sortieren: Geschlecht, dann Alter
+Sort: gender, then age (all lists mixed) ||| Sortieren: Geschlecht, dann Alter (alle Listen gemischt)
 Search by name... ||| Nach Namen suchen...
 Potentials are hidden (Spoiler free). ||| Potenziale sind verborgen (Spoilerfrei).
 Welcome to Hufschmied ||| Willkommen bei Hufschmied
