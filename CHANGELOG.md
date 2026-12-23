@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.94 - 2026-12-23
+
+- Fixed: "Check for updates" downloaded the new version but could not install it, because the app's own folder was still in use. Copies from 0.87 on can update to this version.
+
 ## 0.93 - 2026-12-23
 
 - "Sort: gender, then age (all lists mixed)": in the savestate horse list this order now ignores the lists (yard, history and so on) and sorts every horse by gender, then age. The other orders stay grouped by list.

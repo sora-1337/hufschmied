@@ -107,6 +107,10 @@ function Install-Hufschmied {
         Get-ChildItem -LiteralPath $new -Recurse -File | Unblock-File -ErrorAction SilentlyContinue
         Set-Content -LiteralPath (Join-Path $new 'version.txt') -Value ("$ver ($version) installed " + (Get-Date -Format 'yyyy-MM-dd HH:mm')) -Encoding ASCII
 
+        # Windows will not rename a folder a process is sitting in. The in-app updater (and anyone who runs this from the app
+        # folder) starts inside it, so step out first.
+        if (([Environment]::CurrentDirectory + '\').StartsWith($InstallDir.TrimEnd('\') + '\', [StringComparison]::OrdinalIgnoreCase)) { [Environment]::CurrentDirectory = [IO.Path]::GetTempPath() }
+        if (($PWD.ProviderPath + '\').StartsWith($InstallDir.TrimEnd('\') + '\', [StringComparison]::OrdinalIgnoreCase)) { Set-Location -LiteralPath ([IO.Path]::GetTempPath()) }
         $had = Test-Path -LiteralPath $app
         if ($had) { $old = ''; try { $old = (Get-Content -LiteralPath (Join-Path $app 'version.txt') -ErrorAction Stop | Select-Object -First 1) } catch {}; Say "Updating (was: $old)" }
         [void](New-Item -ItemType Directory -Force -Path $InstallDir)

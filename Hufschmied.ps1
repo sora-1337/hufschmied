@@ -28,7 +28,9 @@ param(
 $ErrorActionPreference = 'Stop'
 $script:Inv = [System.Globalization.CultureInfo]::InvariantCulture
 $script:AppTitle = 'Hufschmied'
-$script:AppVersion = '0.93'
+$script:AppVersion = '0.94'
+# The updaters of 0.87 - 0.93 look for this exact text (no quotes) to see that an update arrived. Keep it equal to the version above.
+# AppVersion = 0.94
 $script:AppReleased = '2026-12-23'
 $script:AppDir = $PSScriptRoot; if (-not $script:AppDir -and $MyInvocation.MyCommand.Path) { $script:AppDir = Split-Path -Parent $MyInvocation.MyCommand.Path }
 $script:LiveDefault = Join-Path ([Environment]::GetFolderPath('UserProfile')) 'AppData\LocalLow\ThogliStudios\Horses of Hoofprint Bay\Saves~\Horses'
@@ -1148,6 +1150,8 @@ function Invoke-SelfTest([string]$folder) {
             $script:CurPath = $null; $script:Sv.Model = $null; $script:Sv.Cur = $null
         }
         # updates: version parsing, newer-than check, and only this project's own release assets are accepted
+        $mark = '# AppVersion = ' + $script:AppVersion   # what the updaters of 0.87 - 0.93 search for
+        T ([IO.File]::ReadAllText((Join-Path $script:AppDir 'Hufschmied.ps1')).Contains($mark)) 'updates: the marker for older updaters carries the current version'
         T ((ConvertTo-AppVersion 'v0.87') -gt (ConvertTo-AppVersion '0.8') -and (ConvertTo-AppVersion 'v0.10') -gt (ConvertTo-AppVersion '0.9') -and (ConvertTo-AppVersion '1.0') -gt (ConvertTo-AppVersion '0.99') -and (ConvertTo-AppVersion 'release-1.2.3') -eq [version]'1.2.3' -and $null -eq (ConvertTo-AppVersion 'nightly')) 'updates: version numbers compare numerically (0.10 is newer than 0.9)'
         $pre = $script:ProjectUrl + '/releases/download/v9.9/'
         $fake = [pscustomobject]@{ tag_name = 'v9.9'; body = 'notes'; html_url = ($script:ProjectUrl + '/releases/tag/v9.9'); assets = @([pscustomobject]@{ name = 'Hufschmied-Setup.ps1'; browser_download_url = ($pre + 'Hufschmied-Setup.ps1') }, [pscustomobject]@{ name = 'Hufschmied-Setup.ps1.sha256'; browser_download_url = ($pre + 'Hufschmied-Setup.ps1.sha256') }) }
@@ -5369,13 +5373,13 @@ function Invoke-UpdateCheck {
         'Wait-Process -Id ' + $PID + ' -Timeout 60 -ErrorAction SilentlyContinue',
         "try { & '" + $setup.Replace("'", "''") + "' } catch {}",
         "`$app = Join-Path ([Environment]::GetFolderPath('LocalApplicationData')) 'Hufschmied\app\Hufschmied.ps1'",
-        "`$ok = (Test-Path -LiteralPath `$app) -and (Select-String -LiteralPath `$app -Pattern ('AppVersion = " + $want + "') -Quiet)",
+        "`$ok = (Test-Path -LiteralPath `$app) -and (Select-String -LiteralPath `$app -SimpleMatch -Pattern ('AppVersion = ''" + $want + "''') -Quiet)",
         "if (-not `$ok) { Add-Type -AssemblyName System.Windows.Forms; [void][Windows.Forms.MessageBox]::Show('" + $failMsg.Replace("'", "''") + "', 'Hufschmied') }",
         'Start-Sleep 2',
         "Remove-Item -LiteralPath '" + $dir.Replace("'", "''") + "' -Recurse -Force -ErrorAction SilentlyContinue"
     )
     [IO.File]::WriteAllText($runner, ($lines -join "`r`n"), (New-Object Text.UTF8Encoding($true)))
-    try { [void](Start-Process -FilePath $psExe -ArgumentList @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-WindowStyle', 'Hidden', '-File', $runner) -WindowStyle Hidden) } catch { $form.Cursor = 'Default'; [void][Windows.Forms.MessageBox]::Show($_.Exception.Message, $ttl); return }
+    try { [void](Start-Process -FilePath $psExe -ArgumentList @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-WindowStyle', 'Hidden', '-File', ('"' + $runner + '"')) -WorkingDirectory ([IO.Path]::GetTempPath()) -WindowStyle Hidden) } catch { $form.Cursor = 'Default'; [void][Windows.Forms.MessageBox]::Show($_.Exception.Message, $ttl); return }
     $script:Status.Text = Get-Tr 'Installing the update - Hufschmied restarts in a moment.'; $script:Form.Close()
 }
 function Show-WelcomeGuide {
