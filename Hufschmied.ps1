@@ -28,7 +28,7 @@ param(
 $ErrorActionPreference = 'Stop'
 $script:Inv = [System.Globalization.CultureInfo]::InvariantCulture
 $script:AppTitle = 'Hufschmied'
-$script:AppVersion = '0.90'
+$script:AppVersion = '0.91'
 $script:AppReleased = '2026-12-23'
 $script:AppDir = $PSScriptRoot; if (-not $script:AppDir -and $MyInvocation.MyCommand.Path) { $script:AppDir = Split-Path -Parent $MyInvocation.MyCommand.Path }
 $script:LiveDefault = Join-Path ([Environment]::GetFolderPath('UserProfile')) 'AppData\LocalLow\ThogliStudios\Horses of Hoofprint Bay\Saves~\Horses'
@@ -1783,7 +1783,7 @@ function Build-LooksTab {
     $pc = @{ tobianoStrengths = @([Drawing.Color]::FromArgb(150, 160, 230), [Drawing.Color]::FromArgb(255, 200, 150)); roanStrengths = @([Drawing.Color]::FromArgb(160, 160, 220), [Drawing.Color]::FromArgb(200, 210, 245)); appaloosaStrengths = @([Drawing.Color]::FromArgb(185, 150, 220), [Drawing.Color]::FromArgb(255, 205, 130)) }
     $coat = @(
         @('tobianoStrengths', 'Tobiano - big white patches', @(@('x', 'Neck and shoulder'), @('y', 'Belly and front leg'), @('z', 'Back and hind leg'))),
-        @('roanStrengths', 'Roan - white hairs mixed in', @(@('x', 'Fine flecks'), @('y', 'Whole-body wash'), @('z', 'Unused'))),
+        @('roanStrengths', 'Roan - white hairs mixed in', @(@('x', 'Fine flecks'), @('y', 'Whole-body wash'))),
         @('appaloosaStrengths', 'Appaloosa - spotted coat', @(@('x', 'Blanket spots'), @('y', 'Blanket'), @('z', 'Leopard dots')))
     )
     foreach ($grp in $coat) { New-StudioSubhead $s4 $grp[1]; foreach ($a in $grp[2]) { [void](Add-StudioSlider $s4 $a[1] @('horseData', $grp[0], $a[0]) $pc[$grp[0]][0] $pc[$grp[0]][1]) } }

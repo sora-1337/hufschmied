@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.91 - 2026-12-23
+
+- Looks studio: the "Unused" slider under Roan is gone. The value in the horse file is left as it is.
+
 ## 0.90 - 2026-12-23
 
 - Looks studio sliders are much longer: each has its own line across the card, and the side columns grow with the window. Small mouse movements now make small colour changes.
