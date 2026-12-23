@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.90 - 2026-12-23
+
+- Looks studio sliders are much longer: each has its own line across the card, and the side columns grow with the window. Small mouse movements now make small colour changes.
+- Clicking a slider no longer jumps the value to the mouse: it only takes hold, and dragging moves it from where it was. Hold Shift for fine steps, double-click to jump to a spot.
+- Scrolling the columns with the mouse wheel no longer changes a slider on the way (Ctrl + wheel still nudges it).
+- New Zoom button under the horse (100 to 300%), drag to move around, double-click the picture to zoom to a spot.
+
 ## 0.89 - 2026-12-23
 
 - Unborn foals keep their negative age in the horse editor and you can change it, for example from -5 to -2, to shorten a pregnancy (-1 is the shortest). Before, the age box stopped at 0. Born horses cannot be set below 0. (Unborn foals are only listed with Spoiler free off.)

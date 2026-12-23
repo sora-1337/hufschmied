@@ -28,7 +28,7 @@ param(
 $ErrorActionPreference = 'Stop'
 $script:Inv = [System.Globalization.CultureInfo]::InvariantCulture
 $script:AppTitle = 'Hufschmied'
-$script:AppVersion = '0.89'
+$script:AppVersion = '0.90'
 $script:AppReleased = '2026-12-23'
 $script:AppDir = $PSScriptRoot; if (-not $script:AppDir -and $MyInvocation.MyCommand.Path) { $script:AppDir = Split-Path -Parent $MyInvocation.MyCommand.Path }
 $script:LiveDefault = Join-Path ([Environment]::GetFolderPath('UserProfile')) 'AppData\LocalLow\ThogliStudios\Horses of Hoofprint Bay\Saves~\Horses'
@@ -186,7 +186,7 @@ public class WheelGuard : IMessageFilter {
     public bool PreFilterMessage(ref Message m) {
         if (m.Msg != 0x020A) return false;
         Control c = Control.FromChildHandle(m.HWnd); if (c == null) return false;
-        Control t = null; for (Control k = c; k != null && k != k.TopLevelControl; k = k.Parent) { if (k is ComboBox || k is NumericUpDown) { t = k; break; } if (k is ScrollableControl && !(k is UpDownBase) && k != c) break; }
+        Control t = null; for (Control k = c; k != null && k != k.TopLevelControl; k = k.Parent) { if (k is ComboBox || k is NumericUpDown || (k.GetType().Name == "GaugeSlider" && (Control.ModifierKeys & Keys.Control) == 0)) { t = k; break; } if (k is ScrollableControl && !(k is UpDownBase) && k != c) break; }
         if (t == null) return false;
         ComboBox cb = t as ComboBox; if (cb != null && cb.DroppedDown) return false;
         for (Control p = t.Parent; p != null; p = p.Parent) {
@@ -1089,6 +1089,13 @@ function Invoke-SelfTest([string]$folder) {
                 T ($script:PicBig -is [SoftPic] -and $script:BackdropSw.Count -eq 4) 'looks: the preview is the soft-fading picture with four backdrop switches'
                 Set-LooksBackdrop $script:BackdropSw[3]; T ($script:PicBig.Backdrop.ToArgb() -eq [Drawing.Color]::FromArgb(0, 0, 0).ToArgb() -and $script:BackdropSw[3].Selected -and -not $script:BackdropSw[2].Selected) 'looks: the Pure black switch sets the backdrop'
                 Set-LooksBackdrop $script:BackdropSw[2]
+                $sl = New-Object GaugeSlider; $sl.Width = 324; $sl.Value = 500
+                $sl.Grab(10, $false); $k0 = $sl.Value; $sl.DragTo(11, $false); $k1 = $sl.Value; $sl.DragTo(40, $false); $k2 = $sl.Value
+                $sl.Value = 500; $sl.Grab(10, $true); $sl.DragTo(40, $true); $k3 = $sl.Value; $sl.Dispose()
+                T ($k0 -eq 500 -and $k1 -eq 500 -and $k2 -eq 600 -and $k3 -eq 520) "looks: clicking a slider does not move it; dragging moves from where it was, Shift is fine ($k0 $k1 $k2 $k3)"
+                $script:PicBig.Zoom = 2; $z1 = ($script:PicBig.Zoom -eq 2 -and $script:BtnZoom.Text -like '*200%'); $script:PicBig.PanBy(30, 0); $z2 = ($script:PicBig.PanX -eq 30)
+                $script:PicBig.Zoom = 9; $z3 = ($script:PicBig.Zoom -eq 4); $script:PicBig.Zoom = 1; $z4 = ($script:PicBig.PanX -eq 0 -and $script:BtnZoom.Text -like '*100%')
+                T ($z1 -and $z2 -and $z3 -and $z4) 'looks: the preview zooms (100 to 400%), can be dragged when zoomed, and the button shows the level'
                 $tb0 = New-Object Drawing.Bitmap 10, 8; $sp1 = New-Object SoftPic; $sp1.Image = $tb0; $tb0.Dispose(); T ($sp1.Image.Width -eq 10) 'looks: the preview keeps its own copy of the picture'; $sp1.Dispose()
                 T ($script:BtnHeal.Text -like 'Repair kit*') 'the Heal horses button is now the Repair kit'
                 $ageB = $script:Binds | Where-Object { $_.Tag -is [hashtable] -and (($_.Tag.Path -join '.') -eq 'horseData.age') } | Select-Object -First 1
@@ -1385,7 +1392,7 @@ using System.Drawing.Text;
 using System.Windows.Forms;
 
 public class GaugeSlider : Control {
-    int val; bool drag;
+    int val; bool drag, moved, fine; int startX, startVal;
     public int Minimum = 0, Maximum = 1000;
     public Color ColA = Color.FromArgb(70, 110, 230), ColB = Color.FromArgb(170, 230, 255);
     public event EventHandler ValueChanged;
@@ -1399,8 +1406,19 @@ public class GaugeSlider : Control {
     }
     RectangleF Trough() { return new RectangleF(12, Height / 2f - 4, Math.Max(10, Width - 24), 8); }
     void SetX(int x) { RectangleF t = Trough(); double f = (x - t.Left) / Math.Max(1.0, (double)t.Width); Value = (int)Math.Round(Minimum + f * (Maximum - Minimum)); }
-    protected override void OnMouseDown(MouseEventArgs e) { base.OnMouseDown(e); if (e.Button == MouseButtons.Left) { Focus(); drag = true; Capture = true; SetX(e.X); } }
-    protected override void OnMouseMove(MouseEventArgs e) { base.OnMouseMove(e); if (drag) SetX(e.X); }
+    // a click only takes hold of the slider (the value does not jump to the mouse); dragging moves it from where it is
+    public void Grab(int x, bool slow) { drag = true; moved = false; fine = slow; startX = x; startVal = val; }
+    public void DragTo(int x, bool slow) {
+        if (!drag) return;
+        if (slow != fine) { fine = slow; startX = x; startVal = val; }
+        if (!moved && Math.Abs(x - startX) < 3) return;      // a shaky click is not a change
+        moved = true;
+        double perPx = (Maximum - Minimum) / Math.Max(1.0, (double)Trough().Width); if (slow) perPx *= 0.2;
+        Value = startVal + (int)Math.Round((x - startX) * perPx);
+    }
+    protected override void OnMouseDown(MouseEventArgs e) { base.OnMouseDown(e); if (e.Button == MouseButtons.Left) { Focus(); Capture = true; Grab(e.X, (Control.ModifierKeys & Keys.Shift) != 0); } }
+    protected override void OnMouseMove(MouseEventArgs e) { base.OnMouseMove(e); if (drag) DragTo(e.X, (Control.ModifierKeys & Keys.Shift) != 0); }
+    protected override void OnMouseDoubleClick(MouseEventArgs e) { base.OnMouseDoubleClick(e); if (e.Button == MouseButtons.Left) { drag = false; SetX(e.X); } }
     protected override void OnMouseUp(MouseEventArgs e) { base.OnMouseUp(e); drag = false; Capture = false; }
     protected override void OnMouseWheel(MouseEventArgs e) { base.OnMouseWheel(e); int step = (Control.ModifierKeys & Keys.Shift) != 0 ? 50 : 5; Value += (e.Delta > 0 ? step : -step); }
     protected override bool IsInputKey(Keys k) { if (k == Keys.Left || k == Keys.Right || k == Keys.Up || k == Keys.Down || k == Keys.Home || k == Keys.End) return true; return base.IsInputKey(k); }
@@ -1462,6 +1480,24 @@ public class FFPanel : Panel {
 public class SoftPic : Control {
     Bitmap cur, prev; float t = 1f; Timer tm;
     public Color Backdrop = Color.FromArgb(244, 241, 235); public int Corner = 14;
+    float zoom = 1f, panX, panY; bool panning; Point last;
+    public event EventHandler ZoomChanged;
+    public float PanX { get { return panX; } }
+    public float Zoom { get { return zoom; } set { ZoomAbout(value, 0f, 0f); } }
+    // keeps the spot under "at" where it is while the magnification changes
+    public void ZoomAt(float z, Point at) { ZoomAbout(z, at.X - Width / 2f, at.Y - Height / 2f); }
+    void ZoomAbout(float z, float cx, float cy) {
+        z = Math.Max(1f, Math.Min(4f, z)); if (z == zoom) return;
+        float k = z / zoom;
+        panX = (panX - cx) * k + cx; panY = (panY - cy) * k + cy; zoom = z;
+        if (zoom <= 1f) { panX = 0; panY = 0; }
+        Cursor = zoom > 1f ? Cursors.SizeAll : Cursors.Default; Invalidate(); if (ZoomChanged != null) ZoomChanged(this, EventArgs.Empty);
+    }
+    public void PanBy(float dx, float dy) { if (zoom > 1f) { panX += dx; panY += dy; Invalidate(); } }
+    protected override void OnMouseDown(MouseEventArgs e) { base.OnMouseDown(e); if (e.Button == MouseButtons.Left && zoom > 1f) { panning = true; last = e.Location; Capture = true; } }
+    protected override void OnMouseMove(MouseEventArgs e) { base.OnMouseMove(e); if (panning) { PanBy(e.X - last.X, e.Y - last.Y); last = e.Location; } }
+    protected override void OnMouseUp(MouseEventArgs e) { base.OnMouseUp(e); panning = false; Capture = false; }
+    protected override void OnMouseDoubleClick(MouseEventArgs e) { base.OnMouseDoubleClick(e); if (e.Button == MouseButtons.Left) ZoomAt(zoom > 1f ? 1f : 2.5f, e.Location); }
     public SoftPic() {
         SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.UserPaint | ControlStyles.ResizeRedraw, true);
         tm = new Timer(); tm.Interval = 15;
@@ -1487,8 +1523,10 @@ public class SoftPic : Control {
     }
     void Draw(Graphics g, Bitmap b, Rectangle area, float alpha) {
         if (b == null) return;
-        float sc = Math.Min(area.Width / (float)b.Width, area.Height / (float)b.Height); int w = (int)(b.Width * sc), h = (int)(b.Height * sc);
-        Rectangle dst = new Rectangle(area.X + (area.Width - w) / 2, area.Y + (area.Height - h) / 2, w, h);
+        float sc = Math.Min(area.Width / (float)b.Width, area.Height / (float)b.Height) * zoom; int w = (int)(b.Width * sc), h = (int)(b.Height * sc);
+        float mx = Math.Max(0f, (w - area.Width) / 2f), my = Math.Max(0f, (h - area.Height) / 2f);      // never drag the picture out of the frame
+        panX = Math.Max(-mx, Math.Min(mx, panX)); panY = Math.Max(-my, Math.Min(my, panY));
+        Rectangle dst = new Rectangle(area.X + (area.Width - w) / 2 + (int)panX, area.Y + (area.Height - h) / 2 + (int)panY, w, h);
         if (alpha >= 0.999f) { g.DrawImage(b, dst); return; }
         ColorMatrix cm = new ColorMatrix(); cm.Matrix33 = alpha;
         using (ImageAttributes ia = new ImageAttributes()) { ia.SetColorMatrix(cm, ColorMatrixFlag.Default, ColorAdjustType.Bitmap); g.DrawImage(b, dst, 0, 0, b.Width, b.Height, GraphicsUnit.Pixel, ia); }
@@ -1548,6 +1586,7 @@ function New-StudioIcon([string]$kind, $col, $fill) {
         'dice' { $g.DrawRectangle($pen, 2, 2, 16, 16); foreach ($pt in @(@(5, 5), @(12, 5), @(8.5, 8.5), @(5, 12), @(12, 12))) { $g.FillEllipse($br, [single]$pt[0], [single]$pt[1], 3, 3) } }
         'list' { foreach ($y in 4, 9, 14) { $g.FillEllipse($br, 2, $y, 3, 3); $g.DrawLine($pen, 8, $y + 1.5, 18, $y + 1.5) } }
         'wide' { $g.DrawRectangle($pen, 2, 3, 16, 13); $g.DrawLine($pen, 7, 3, 7, 16) }
+        'zoom' { $g.DrawEllipse($pen, 3, 2, 11, 11); $g.DrawLine($pen, 13, 12, 19, 18); $g.DrawLine($pen, 6, 7.5, 11, 7.5); $g.DrawLine($pen, 8.5, 5, 8.5, 10) }
     }
     $pen.Dispose(); $br.Dispose(); $fb.Dispose(); $g.Dispose(); return $bmp
 }
@@ -1570,16 +1609,20 @@ function Add-StudioRaw($sec, $ctl, [int]$height, [bool]$span = $true) {
     $sec.Height += $height
 }
 function Add-StudioSlider($sec, [string]$label, $path, $colA, $colB) {
-    $t = $sec.Tag; $row = $t.RowCount; $t.RowCount = $row + 1; [void]$t.RowStyles.Add((New-Object Windows.Forms.RowStyle('Absolute', 30))); $sec.Height += 30
-    $lb = New-StudioLabel (Get-Tr $label)
-    $g = New-Object GaugeSlider; $g.Dock = 'Fill'; $g.ColA = $colA; $g.ColB = $colB; $g.Margin = New-Object Windows.Forms.Padding(0, 2, 8, 2); $g.AccessibleName = $label
-    $tb = New-Object Windows.Forms.TextBox; $tb.BorderStyle = 'FixedSingle'; $tb.BackColor = $script:StudioField; $tb.ForeColor = $script:StudioInk; $tb.Font = New-Object Drawing.Font('Consolas', 9.5); $tb.Dock = 'Fill'; $tb.Margin = New-Object Windows.Forms.Padding(0, 6, 0, 6); $tb.Text = '0.000000'; $tb.TextAlign = 'Right'
+    # two lines per slider: name and number, then the slider itself across the whole card (more travel = finer control)
+    $t = $sec.Tag; $row = $t.RowCount; $t.RowCount = $row + 2
+    foreach ($rh in 22, 28) { [void]$t.RowStyles.Add((New-Object Windows.Forms.RowStyle('Absolute', $rh))) }; $sec.Height += 50
+    $lb = New-StudioLabel (Get-Tr $label); $lb.TextAlign = 'BottomLeft'
+    $g = New-Object GaugeSlider; $g.Dock = 'Fill'; $g.ColA = $colA; $g.ColB = $colB; $g.Margin = New-Object Windows.Forms.Padding(0, 0, 0, 0); $g.AccessibleName = $label
+    $tb = New-Object Windows.Forms.TextBox; $tb.BorderStyle = 'FixedSingle'; $tb.BackColor = $script:StudioField; $tb.ForeColor = $script:StudioInk; $tb.Font = New-Object Drawing.Font('Consolas', 9.5); $tb.Dock = 'Fill'; $tb.Margin = New-Object Windows.Forms.Padding(0, 1, 0, 0); $tb.Text = '0.000000'; $tb.TextAlign = 'Right'
     $g.Tag = @{ Path = $path; Kind = 'float'; Label = $tb }; $tb.Tag = $g
     $g.Add_ValueChanged({ Update-FromControl $args[0] })
     $tb.Add_KeyDown({ if ($args[1].KeyCode -eq 'Enter') { $args[1].SuppressKeyPress = $true; Apply-StudioText $args[0] } elseif ($args[1].KeyCode -eq 'Escape') { $args[1].SuppressKeyPress = $true; Restore-StudioText $args[0] } })
     $tb.Add_Leave({ Apply-StudioText $args[0] })
     [void]$script:Binds.Add($g)
-    $t.Controls.Add($lb, 0, $row); $t.Controls.Add($g, 1, $row); $t.Controls.Add($tb, 2, $row)
+    $t.Controls.Add($lb, 0, $row); $t.SetColumnSpan($lb, 2); $t.Controls.Add($tb, 2, $row); $t.Controls.Add($g, 0, ($row + 1)); $t.SetColumnSpan($g, 3)
+    if (-not $script:SliderTip) { $script:SliderTip = New-Object Windows.Forms.ToolTip }
+    $script:SliderTip.SetToolTip($g, (Get-Tr 'Drag to adjust (hold Shift for fine steps). Double-click jumps there. Ctrl + mouse wheel nudges.'))
     return $g
 }
 function Restore-StudioText($tb) { $g = $tb.Tag; if ($null -eq $script:Cur) { return }; $script:Loading = $true; try { Set-ControlFromModel $g } finally { $script:Loading = $false } }
@@ -1661,6 +1704,12 @@ function Build-LooksTab {
     $grid = New-Object Windows.Forms.TableLayoutPanel; $grid.Dock = 'Fill'; $grid.ColumnCount = 3; $grid.RowCount = 1; $grid.Padding = New-Object Windows.Forms.Padding(14); $grid.BackColor = [Drawing.Color]::Transparent
     [void]$grid.ColumnStyles.Add((New-Object Windows.Forms.ColumnStyle('Absolute', 372))); [void]$grid.ColumnStyles.Add((New-Object Windows.Forms.ColumnStyle('Percent', 100))); [void]$grid.ColumnStyles.Add((New-Object Windows.Forms.ColumnStyle('Absolute', 372)))
     [void]$grid.RowStyles.Add((New-Object Windows.Forms.RowStyle('Percent', 100))); $root.Controls.Add($grid)
+    $grid.Add_SizeChanged({
+            $gq = $args[0]; $gw = $gq.ClientSize.Width - $gq.Padding.Horizontal
+            $side = [int][Math]::Max(260, [Math]::Min(480, [Math]::Min([Math]::Max(330, $gw * 0.32), ($gw - 320) / 2)))      # the horse in the middle keeps at least ~320 px
+            if ($gq.ColumnStyles[0].Width -ne $side) { $gq.ColumnStyles[0].Width = $side; $gq.ColumnStyles[2].Width = $side }
+            if ($script:CbPalette) { $script:CbPalette.Width = [Math]::Max(180, [Math]::Min(300, $side - 62)) }
+        })
     $mkFlow = {
         $f = New-Object Windows.Forms.FlowLayoutPanel; $f.Dock = 'Fill'; $f.FlowDirection = 'TopDown'; $f.WrapContents = $false; $f.AutoScroll = $true; $f.BackColor = [Drawing.Color]::Transparent; $f.Margin = New-Object Windows.Forms.Padding(0, 0, 0, 0)
         $f.Add_SizeChanged({ $q = $args[0]; foreach ($c in $q.Controls) { $c.Width = [Math]::Max(220, $q.ClientSize.Width - 6) } })
@@ -1675,7 +1724,7 @@ function Build-LooksTab {
     # --- colours
     $s1 = New-StudioSection (Get-Tr 'Colours')
     $pf = New-Object Windows.Forms.FlowLayoutPanel; $pf.Dock = 'Fill'; $pf.WrapContents = $false; $pf.BackColor = [Drawing.Color]::Transparent
-    $cbPal = New-Object Windows.Forms.ComboBox; $cbPal.DropDownStyle = 'DropDownList'; $cbPal.Width = 300; $cbPal.FlatStyle = 'Flat'; $cbPal.Margin = New-Object Windows.Forms.Padding(0, 4, 8, 0)
+    $cbPal = New-Object Windows.Forms.ComboBox; $cbPal.DropDownStyle = 'DropDownList'; $cbPal.Width = 300; $cbPal.FlatStyle = 'Flat'; $cbPal.Margin = New-Object Windows.Forms.Padding(0, 4, 8, 0); $script:CbPalette = $cbPal
     foreach ($k in $script:PalKeys) { [void]$cbPal.Items.Add((Get-Tr $script:PalNames[$k])) }
     $cbPal.SelectedIndex = 0
     $cbPal.Add_SelectedIndexChanged({ $script:PalMode = $script:PalKeys[$args[0].SelectedIndex]; Update-Swatches; Request-PicRefresh })
@@ -1765,8 +1814,12 @@ function Build-LooksTab {
         })
     $bRnd.Add_Click({ if ($script:Cur) { Apply-LookValuesToCurrent (New-RandomLookValues (New-Object Random)); $script:Status.Text = Get-Tr 'A random look was rolled. Roll again, or pick the horse again to discard the change.' } })
     $r1 = New-Object Windows.Forms.FlowLayoutPanel; $r1.AutoSize = $true; $r1.Anchor = 'None'; $r1.WrapContents = $true; $r1.BackColor = [Drawing.Color]::Transparent; $r1.Margin = New-Object Windows.Forms.Padding(0, 0, 0, 4)
-    foreach ($b in @($bCopy, $bPaste, $bRnd)) { $b.Margin = New-Object Windows.Forms.Padding(5, 2, 5, 2) }
-    $r1.Controls.AddRange(@($bCopy, $bPaste, $bRnd)); $ctr.Controls.Add($r1, 0, 1)
+    $bZoom = New-StudioIconButton ((Get-Tr 'Zoom') + ' 100%') 'zoom'; $script:BtnZoom = $bZoom
+    $bZoom.Add_Click({ $z = $script:PicBig.Zoom; $script:PicBig.Zoom = $(if ($z -lt 1.99) { 2 } elseif ($z -lt 2.99) { 3 } else { 1 }) })
+    $script:PicBig.Add_ZoomChanged({ $script:BtnZoom.Text = (Get-Tr 'Zoom') + ' ' + [int]($script:PicBig.Zoom * 100) + '%' })
+    (New-Object Windows.Forms.ToolTip).SetToolTip($bZoom, (Get-Tr 'Zoom in on details: drag the picture to move around, double-click it to zoom to a spot.'))
+    foreach ($b in @($bCopy, $bPaste, $bRnd, $bZoom)) { $b.Margin = New-Object Windows.Forms.Padding(5, 2, 5, 2) }
+    $r1.Controls.AddRange(@($bZoom, $bCopy, $bPaste, $bRnd)); $ctr.Controls.Add($r1, 0, 1)
     $ctr.Add_SizeChanged({ $q = $args[0]; foreach ($c in $q.Controls) { if ($c -is [Windows.Forms.FlowLayoutPanel]) { $c.MaximumSize = New-Object Drawing.Size([Math]::Max(120, $q.ClientSize.Width - 4), 0) } } })
 
     # row 2: backdrop switch (left) ... horse list toggle (far right, set apart)
@@ -4323,6 +4376,8 @@ The update did not work. ||| Das Update hat nicht geklappt.
 The update did not work. Nothing was changed. ||| Das Update hat nicht geklappt. Es wurde nichts ver\u00e4ndert.
 Installing the update - Hufschmied restarts in a moment. ||| Update wird installiert - Hufschmied startet gleich neu.
 Search horses by name... ||| Pferde nach Namen suchen...
+Drag to adjust (hold Shift for fine steps). Double-click jumps there. Ctrl + mouse wheel nudges. ||| Ziehen zum Einstellen (Umschalt = feine Schritte). Doppelklick springt dorthin. Strg + Mausrad schiebt nach.
+Zoom in on details: drag the picture to move around, double-click it to zoom to a spot. ||| Details vergr\u00f6\u00dfern: Bild ziehen zum Verschieben, Doppelklick zoomt auf eine Stelle.
 Baby (age 0-3, with mum) ||| Baby (Alter 0-3, bei Mama)
 Yearling (age 4-11) ||| J\u00e4hrling (Alter 4-11)
 Adult (age 12 and up) ||| Erwachsen (Alter ab 12)
